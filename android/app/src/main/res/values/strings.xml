@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">AgentSafetyApp</string>
+    <string name="accessibility_service_description">监控 AI 助手行为，检测安全风险并报警</string>
 </resources>
