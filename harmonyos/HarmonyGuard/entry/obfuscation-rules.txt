@@ -1,0 +1,2 @@
+# HarmonyGuard release obfuscation rules.
+-keep-global-name

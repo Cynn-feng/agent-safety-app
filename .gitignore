@@ -73,3 +73,14 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# HarmonyOS (DevEco Studio / hvigor)
+.hvigor/
+oh_modules/
+*.log
+
+# HarmonyOS 签名材料 —— 永不提交
+*.p12
+*.csr
+*.cer
+*.p7b

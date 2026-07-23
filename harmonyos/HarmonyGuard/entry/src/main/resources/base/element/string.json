@@ -1,0 +1,7 @@
+{
+  "string": [
+    {"name": "module_desc", "value": "鸿蒙智能体可信执行系统"},
+    {"name": "EntryAbility_desc", "value": "HarmonyGuard 主页面"},
+    {"name": "EntryAbility_label", "value": "HarmonyGuard"}
+  ]
+}
