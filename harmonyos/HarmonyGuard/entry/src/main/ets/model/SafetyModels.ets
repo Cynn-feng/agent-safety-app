@@ -44,10 +44,12 @@ export interface Resolution {
   approved: boolean;
   state: string;
   resolved_at: string;
+  auth_method: string;
 }
 
 export interface ConfirmationRequest {
   approved: boolean;
+  auth_method?: string;
 }
 
 export interface AgentTaskRequest {

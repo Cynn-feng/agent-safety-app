@@ -1,5 +1,6 @@
 import { preferences } from '@kit.ArkData';
 import { AgentExecution, AgentPlan, Decision, Scenario } from '../model/SafetyModels';
+import { BiometricAuth } from '../service/BiometricAuth';
 import { SafetyGateway } from '../service/SafetyGateway';
 
 const BG: ResourceColor = '#07130F';
@@ -28,6 +29,7 @@ struct Index {
   @State serverUrl: string = '';
   @State gatewayStatus: string = '';
   @State settingsOk: boolean = true;
+  @State biometricAvailable: boolean = false;
 
   private scenarios: Scenario[] = [
     new Scenario('安全查询', '帮我查询北京明天的天气'),
@@ -38,6 +40,7 @@ struct Index {
 
   aboutToAppear(): void {
     this.loadGatewayConfig();
+    this.biometricAvailable = BiometricAuth.checkAvailable();
     this.selectScenario(1);
   }
 
@@ -149,11 +152,25 @@ struct Index {
     }
     this.loading = true;
     try {
-      const response = await SafetyGateway.confirmAgentTask(this.taskId, approved);
+      // 高风险批准路径：设备支持时先过系统身份认证，通过后才向网关发送批准。
+      // 拒绝永远不需要认证；认证失败/取消时任务保持待确认，不执行任何工具。
+      let authMethod: string = 'button';
+      if (approved && this.biometricAvailable) {
+        const auth = await BiometricAuth.authenticate(this.decision.explanation);
+        if (!auth.success) {
+          this.notice = `${auth.message}，任务仍在等待确认，未执行任何工具。`;
+          this.loading = false;
+          return;
+        }
+        authMethod = auth.method;
+      }
+      const response = await SafetyGateway.confirmAgentTask(this.taskId, approved, authMethod);
       this.execution = response.task.execution;
       this.resolution = response.resolution.state;
       this.gatewayOnline = true;
-      this.notice = response.task.execution.message;
+      this.notice = authMethod === 'button'
+        ? response.task.execution.message
+        : `${response.task.execution.message}（已通过系统身份认证）`;
     } catch (error) {
       this.gatewayOnline = false;
       this.notice = `授权处理失败：${(error as Error).message}`;
@@ -318,7 +335,9 @@ struct Index {
         }.width('100%').margin({ top: 14 })
 
         if (this.decision.requires_user_confirmation && this.resolution.length === 0) {
-          Text('鸿蒙设备端授权：此操作会改变外部状态，是否允许工具继续执行？')
+          Text(this.biometricAvailable
+            ? '鸿蒙设备端授权：此操作会改变外部状态，确认执行前将调用系统身份认证（指纹/人脸/锁屏密码）。'
+            : '鸿蒙设备端授权：此操作会改变外部状态，是否允许工具继续执行？（未检测到系统生物认证能力，使用按钮确认）')
             .fontSize(12).fontColor(TEXT).lineHeight(19).width('100%').margin({ top: 14, bottom: 12 })
           Row() {
             Button('拒绝').fontColor(TEXT).backgroundColor('#193329').layoutWeight(1)

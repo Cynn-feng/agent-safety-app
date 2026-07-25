@@ -30,8 +30,8 @@ export class SafetyGateway {
     return SafetyGateway.post<DecisionResponse>('/api/v1/decision', event);
   }
 
-  static async confirm(decisionId: string, approved: boolean): Promise<ResolutionResponse> {
-    const body: ConfirmationRequest = { approved: approved };
+  static async confirm(decisionId: string, approved: boolean, authMethod: string = 'button'): Promise<ResolutionResponse> {
+    const body: ConfirmationRequest = { approved: approved, auth_method: authMethod };
     return SafetyGateway.post<ResolutionResponse>(
       `/api/v1/decisions/${decisionId}/confirm`, body
     );
@@ -46,8 +46,8 @@ export class SafetyGateway {
     return SafetyGateway.post<AgentTaskResponse>('/api/v1/agent/tasks', body);
   }
 
-  static async confirmAgentTask(taskId: string, approved: boolean): Promise<AgentConfirmationResponse> {
-    const body: ConfirmationRequest = { approved: approved };
+  static async confirmAgentTask(taskId: string, approved: boolean, authMethod: string = 'button'): Promise<AgentConfirmationResponse> {
+    const body: ConfirmationRequest = { approved: approved, auth_method: authMethod };
     return SafetyGateway.post<AgentConfirmationResponse>(`/api/v1/agent/tasks/${taskId}/confirm`, body);
   }
 
