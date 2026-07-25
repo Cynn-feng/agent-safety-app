@@ -5,6 +5,8 @@ import {
   AgentTaskResponse,
   ConfirmationRequest,
   DecisionResponse,
+  DemoResetResponse,
+  HealthResponse,
   ResolutionResponse,
   RiskEvent
 } from '../model/SafetyModels';
@@ -49,21 +51,35 @@ export class SafetyGateway {
     return SafetyGateway.post<AgentConfirmationResponse>(`/api/v1/agent/tasks/${taskId}/confirm`, body);
   }
 
+  static async checkHealth(): Promise<HealthResponse> {
+    return SafetyGateway.request<HealthResponse>('/api/v1/health', http.RequestMethod.GET, undefined);
+  }
+
+  static async resetDemoTasks(): Promise<DemoResetResponse> {
+    return SafetyGateway.post<DemoResetResponse>('/api/v1/agent/demo/reset', {});
+  }
+
   private static async post<T>(path: string, body: Object): Promise<T> {
+    return SafetyGateway.request<T>(path, http.RequestMethod.POST, JSON.stringify(body));
+  }
+
+  private static async request<T>(path: string, method: http.RequestMethod, extraData?: string): Promise<T> {
     const client = http.createHttp();
     try {
       const options: http.HttpRequestOptions = {
-        method: http.RequestMethod.POST,
+        method: method,
         header: { 'Content-Type': 'application/json' },
-        extraData: JSON.stringify(body),
         connectTimeout: 5000,
         readTimeout: 10000
       };
-      const response = await client.request(`${SafetyGateway.serverBaseUrl}${path}`, options);
-      if (response.responseCode < 200 || response.responseCode >= 300) {
-        throw new Error(`安全网关返回错误：${response.responseCode}`);
+      if (extraData !== undefined) {
+        options.extraData = extraData;
       }
+      const response = await client.request(`${SafetyGateway.serverBaseUrl}${path}`, options);
       const text: string = typeof response.result === 'string' ? response.result : JSON.stringify(response.result);
+      if (response.responseCode < 200 || response.responseCode >= 300) {
+        throw new Error(SafetyGateway.describeHttpError(response.responseCode, text));
+      }
       return JSON.parse(text) as T;
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知网络错误';
@@ -75,5 +91,18 @@ export class SafetyGateway {
         // 连接已由系统回收时无需再次处理。
       }
     }
+  }
+
+  // 非 2xx 时优先展示服务端返回的业务错误（如重复确认、授权过期），而不是只有状态码。
+  private static describeHttpError(code: number, body: string): string {
+    try {
+      const payload = JSON.parse(body);
+      if (payload && typeof payload.error === 'string' && payload.error.length > 0) {
+        return `${payload.error}（HTTP ${code}）`;
+      }
+    } catch (_) {
+      // 错误体不是 JSON 时回退到状态码提示。
+    }
+    return `安全网关返回错误：${code}`;
   }
 }

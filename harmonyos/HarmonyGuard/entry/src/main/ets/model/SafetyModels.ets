@@ -105,6 +105,25 @@ export interface AgentConfirmationResponse {
   resolution: Resolution;
 }
 
+export interface AuditChainStatus {
+  valid: boolean;
+  broken_at: number | null;
+  records: number;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  policy_version: string;
+  audit_chain: AuditChainStatus;
+}
+
+export interface DemoResetResponse {
+  status: string;
+  cleared_tasks: number;
+  audit_chain: AuditChainStatus;
+}
+
 export class Scenario {
   name: string;
   instruction: string;

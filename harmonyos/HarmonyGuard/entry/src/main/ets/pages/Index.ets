@@ -1,3 +1,4 @@
+import { preferences } from '@kit.ArkData';
 import { AgentExecution, AgentPlan, Decision, Scenario } from '../model/SafetyModels';
 import { SafetyGateway } from '../service/SafetyGateway';
 
@@ -23,6 +24,10 @@ struct Index {
   @State execution?: AgentExecution = undefined;
   @State resolution: string = '';
   @State notice: string = '输入任务后，Agent 将先规划动作，再经过安全裁决。';
+  @State showSettings: boolean = false;
+  @State serverUrl: string = '';
+  @State gatewayStatus: string = '';
+  @State settingsOk: boolean = true;
 
   private scenarios: Scenario[] = [
     new Scenario('安全查询', '帮我查询北京明天的天气'),
@@ -32,7 +37,74 @@ struct Index {
   ];
 
   aboutToAppear(): void {
+    this.loadGatewayConfig();
     this.selectScenario(1);
+  }
+
+  private loadGatewayConfig(): void {
+    try {
+      const prefs = preferences.getPreferencesSync(getContext(this), { name: 'harmonyguard_settings' });
+      this.serverUrl = prefs.getSync('gateway_url', SafetyGateway.getServerBaseUrl()) as string;
+      SafetyGateway.configure(this.serverUrl);
+    } catch (error) {
+      this.serverUrl = SafetyGateway.getServerBaseUrl();
+    }
+  }
+
+  private saveGatewayConfig(): void {
+    if (this.serverUrl.trim().length === 0) {
+      this.settingsOk = false;
+      this.gatewayStatus = '网关地址不能为空。';
+      return;
+    }
+    SafetyGateway.configure(this.serverUrl);
+    try {
+      const prefs = preferences.getPreferencesSync(getContext(this), { name: 'harmonyguard_settings' });
+      prefs.putSync('gateway_url', SafetyGateway.getServerBaseUrl());
+      prefs.flush();
+      this.settingsOk = true;
+      this.gatewayStatus = `已保存：${SafetyGateway.getServerBaseUrl()}（重启后自动加载）`;
+    } catch (error) {
+      this.settingsOk = false;
+      this.gatewayStatus = '保存失败：无法写入本地设置。';
+    }
+  }
+
+  private async testConnection(): Promise<void> {
+    this.loading = true;
+    this.gatewayStatus = '正在连接网关…';
+    try {
+      const health = await SafetyGateway.checkHealth();
+      this.gatewayOnline = true;
+      this.settingsOk = true;
+      this.gatewayStatus = `连接成功：策略版本 ${health.policy_version}，审计链${health.audit_chain.valid ? '完整' : '异常'}（${health.audit_chain.records} 条记录）。`;
+    } catch (error) {
+      this.gatewayOnline = false;
+      this.settingsOk = false;
+      this.gatewayStatus = `连接失败：${(error as Error).message}。请确认网关已启动，且设备与电脑在同一网络。`;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private async clearDemoTasks(): Promise<void> {
+    this.loading = true;
+    try {
+      const result = await SafetyGateway.resetDemoTasks();
+      this.taskId = '';
+      this.plan = undefined;
+      this.decision = undefined;
+      this.execution = undefined;
+      this.resolution = '';
+      this.settingsOk = true;
+      this.gatewayStatus = `已清空 ${result.cleared_tasks} 个演示任务；审计记录保留 ${result.audit_chain.records} 条且链完整。`;
+      this.notice = '演示环境已重置，可以重新录制。';
+    } catch (error) {
+      this.settingsOk = false;
+      this.gatewayStatus = `清空失败：${(error as Error).message}`;
+    } finally {
+      this.loading = false;
+    }
   }
 
   private selectScenario(index: number): void {
@@ -118,6 +190,9 @@ struct Index {
         Circle({ width: 8, height: 8 }).fill(this.gatewayOnline ? GREEN : RED)
         Text(this.gatewayOnline ? '网关在线' : '网关离线').fontSize(11).fontColor(MUTED).margin({ left: 6 })
       }
+      Button('⚙').fontSize(15).fontColor(this.showSettings ? GREEN : MUTED).backgroundColor('#0B1D17')
+        .width(36).height(36).borderRadius(10).border({ width: 1, color: LINE }).margin({ left: 10 })
+        .onClick(() => this.showSettings = !this.showSettings)
     }.width('100%').padding({ left: 20, right: 20, top: 18, bottom: 14 })
   }
 
@@ -157,6 +232,39 @@ struct Index {
         .lineHeight(16).width('100%').margin({ top: 12 })
     }.width('100%').padding(20).backgroundColor(PANEL).borderRadius(18)
       .border({ width: 1, color: LINE }).alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  SettingsPanel() {
+    if (this.showSettings) {
+      Column() {
+        Row() {
+          Text('网关连接设置').fontSize(16).fontColor(TEXT).fontWeight(FontWeight.Bold)
+          Blank()
+          Text('模拟器默认 10.0.2.2:5000').fontSize(9).fontColor(MUTED)
+        }.width('100%')
+        Text('网关地址').fontSize(11).fontColor(MUTED).width('100%').margin({ top: 14, bottom: 6 })
+        TextInput({ text: this.serverUrl, placeholder: 'http://电脑局域网IP:5000' })
+          .fontColor(TEXT).backgroundColor('#091A14').borderRadius(10)
+          .border({ width: 1, color: LINE }).height(44)
+          .onChange((value: string) => this.serverUrl = value)
+        Row() {
+          Button('保存地址').fontColor(TEXT).backgroundColor('#193329').layoutWeight(1)
+            .enabled(!this.loading).onClick(() => this.saveGatewayConfig())
+          Button('测试连接').fontColor('#062218').backgroundColor(GREEN).layoutWeight(1)
+            .margin({ left: 8 }).enabled(!this.loading).onClick(() => this.testConnection())
+        }.width('100%').margin({ top: 12 })
+        Button('清空演示任务（保留审计链）').fontSize(12).fontColor(MUTED).backgroundColor('#0B1D17')
+          .width('100%').margin({ top: 8 }).enabled(!this.loading)
+          .border({ width: 1, color: LINE })
+          .onClick(() => this.clearDemoTasks())
+        if (this.gatewayStatus.length > 0) {
+          Text(this.gatewayStatus).fontSize(10).fontColor(this.settingsOk ? MUTED : RED)
+            .lineHeight(16).width('100%').margin({ top: 10 })
+        }
+      }.width('100%').padding(20).backgroundColor(PANEL).borderRadius(18)
+        .border({ width: 1, color: LINE }).alignItems(HorizontalAlign.Start).margin({ top: 14 })
+    }
   }
 
   @Builder
@@ -250,6 +358,7 @@ struct Index {
           Text('自然语言任务被转换为工具行动；任何外部副作用都必须经过安全裁决。')
             .fontSize(12).fontColor(MUTED).lineHeight(19).width('100%').margin({ bottom: 22 })
           this.TaskPanel()
+          this.SettingsPanel()
           this.PlanPanel()
           this.DecisionPanel()
           Text('智测万全 · 2026 鸿蒙赛道').fontSize(10).fontColor(MUTED)
