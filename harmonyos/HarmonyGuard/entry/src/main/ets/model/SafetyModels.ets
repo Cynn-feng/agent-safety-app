@@ -45,11 +45,31 @@ export interface Resolution {
   state: string;
   resolved_at: string;
   auth_method: string;
+  device_id: string | null;
+  device_verified: boolean;
+}
+
+export interface DeviceProofRequest {
+  public_key: string;
+  signature: string;
+  signed_at: string;
 }
 
 export interface ConfirmationRequest {
   approved: boolean;
   auth_method?: string;
+  device?: DeviceProofRequest;
+}
+
+export interface DeviceRegisterRequest {
+  public_key: string;
+  label: string;
+}
+
+export interface DeviceRegisterResponse {
+  status: string;
+  device_id: string;
+  registered: boolean;
 }
 
 export interface AgentTaskRequest {

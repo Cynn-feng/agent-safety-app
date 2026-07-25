@@ -6,6 +6,9 @@ import {
   ConfirmationRequest,
   DecisionResponse,
   DemoResetResponse,
+  DeviceProofRequest,
+  DeviceRegisterRequest,
+  DeviceRegisterResponse,
   HealthResponse,
   ResolutionResponse,
   RiskEvent
@@ -46,9 +49,18 @@ export class SafetyGateway {
     return SafetyGateway.post<AgentTaskResponse>('/api/v1/agent/tasks', body);
   }
 
-  static async confirmAgentTask(taskId: string, approved: boolean, authMethod: string = 'button'): Promise<AgentConfirmationResponse> {
+  static async confirmAgentTask(taskId: string, approved: boolean, authMethod: string = 'button',
+                                device?: DeviceProofRequest): Promise<AgentConfirmationResponse> {
     const body: ConfirmationRequest = { approved: approved, auth_method: authMethod };
+    if (device) {
+      body.device = device;
+    }
     return SafetyGateway.post<AgentConfirmationResponse>(`/api/v1/agent/tasks/${taskId}/confirm`, body);
+  }
+
+  static async registerDevice(publicKey: string, label: string): Promise<DeviceRegisterResponse> {
+    const body: DeviceRegisterRequest = { public_key: publicKey, label: label };
+    return SafetyGateway.post<DeviceRegisterResponse>('/api/v1/agent/device/register', body);
   }
 
   static async checkHealth(): Promise<HealthResponse> {

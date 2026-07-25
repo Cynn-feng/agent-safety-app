@@ -1,6 +1,7 @@
 import { preferences } from '@kit.ArkData';
 import { AgentExecution, AgentPlan, Decision, Scenario } from '../model/SafetyModels';
 import { BiometricAuth } from '../service/BiometricAuth';
+import { DeviceProof, HuksSigner } from '../service/HuksSigner';
 import { SafetyGateway } from '../service/SafetyGateway';
 
 const BG: ResourceColor = '#07130F';
@@ -30,6 +31,7 @@ struct Index {
   @State gatewayStatus: string = '';
   @State settingsOk: boolean = true;
   @State biometricAvailable: boolean = false;
+  @State deviceId: string = '';
 
   private scenarios: Scenario[] = [
     new Scenario('安全查询', '帮我查询北京明天的天气'),
@@ -41,7 +43,19 @@ struct Index {
   aboutToAppear(): void {
     this.loadGatewayConfig();
     this.biometricAvailable = BiometricAuth.checkAvailable();
+    this.initDeviceIdentity();
     this.selectScenario(1);
+  }
+
+  private async initDeviceIdentity(): Promise<void> {
+    try {
+      const prefs = preferences.getPreferencesSync(getContext(this), { name: 'harmonyguard_settings' });
+      this.deviceId = prefs.getSync('device_id', '') as string;
+    } catch (error) {
+      this.deviceId = '';
+    }
+    // 后台预创建 HUKS 设备密钥；设备不支持时保持无签名确认路径。
+    await HuksSigner.ensureDeviceKey();
   }
 
   private loadGatewayConfig(): void {
@@ -164,13 +178,30 @@ struct Index {
         }
         authMethod = auth.method;
       }
-      const response = await SafetyGateway.confirmAgentTask(this.taskId, approved, authMethod);
+      // HUKS 可用时对确认载荷做设备签名；网关验签后把 device_id 写入审计链。
+      const deviceProof = await HuksSigner.signConfirmation(this.taskId, approved);
+      const response = await SafetyGateway.confirmAgentTask(
+        this.taskId, approved, authMethod, deviceProof ?? undefined
+      );
       this.execution = response.task.execution;
       this.resolution = response.resolution.state;
       this.gatewayOnline = true;
-      this.notice = authMethod === 'button'
-        ? response.task.execution.message
-        : `${response.task.execution.message}（已通过系统身份认证）`;
+      let message = response.task.execution.message;
+      if (authMethod !== 'button') {
+        message = `${message}（已通过系统身份认证）`;
+      }
+      if (response.resolution.device_verified && response.resolution.device_id) {
+        this.deviceId = response.resolution.device_id;
+        message = `${message}（设备 ${this.deviceId} 验签通过）`;
+        try {
+          const prefs = preferences.getPreferencesSync(getContext(this), { name: 'harmonyguard_settings' });
+          prefs.putSync('device_id', this.deviceId);
+          prefs.flush();
+        } catch (error) {
+          // 设备标识仅用于展示，写入失败不影响主流程。
+        }
+      }
+      this.notice = message;
     } catch (error) {
       this.gatewayOnline = false;
       this.notice = `授权处理失败：${(error as Error).message}`;
@@ -275,6 +306,8 @@ struct Index {
           .width('100%').margin({ top: 8 }).enabled(!this.loading)
           .border({ width: 1, color: LINE })
           .onClick(() => this.clearDemoTasks())
+        Text(`设备身份：${this.deviceId.length > 0 ? `${this.deviceId}（HUKS 密钥已注册）` : '未注册（首次带签名确认时自动注册）'}`)
+          .fontSize(10).fontColor(MUTED).width('100%').margin({ top: 10 })
         if (this.gatewayStatus.length > 0) {
           Text(this.gatewayStatus).fontSize(10).fontColor(this.settingsOk ? MUTED : RED)
             .lineHeight(16).width('100%').margin({ top: 10 })
